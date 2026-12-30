@@ -1,0 +1,1119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#000000" />
+<link rel="manifest" href="/manifest.json" />
+<title>Dice Merge</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    background: #000000;
+    height: 100dvh;
+    width: 100vw;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Full-screen native look on phone; clean 1080x2340 column on desktop */
+  .screen {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    max-width: calc(100dvh * 1080 / 2340);
+    background: #000000;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* Score: centered at y=290 / 2340 (12.4%) */
+  .score {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 9.2%;
+    text-align: center;
+    font-size: calc(var(--w, 400px) * 0.175);
+    font-weight: 900;
+    color: #0a84ff;
+    line-height: 1;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Grid: x=94.5..984.5 (left 8.75%, width 82.5%), y=493.5..1383.5 (top 21.09%, height 38.03%) */
+  .grid-wrap {
+    position: absolute;
+    left: 8.75%;
+    top: 21.09%;
+    width: 82.5%;
+    aspect-ratio: 1 / 1;
+  }
+  .grid {
+    width: 100%;
+    height: 100%;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    grid-template-rows: repeat(5, 1fr);
+    background: #48484a;
+    gap: 1.15%;
+    padding: 1.15%;
+  }
+  .cell {
+    border: 2px solid #3a3a3c;
+    background: #000000;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .cell.preview {
+    background: #2c2c2e;
+    transition: background 0.05s ease;
+  }
+
+  /* Die fills ~95% of cell with exact rounded corners */
+  .die {
+    width: 95%;
+    height: 95%;
+    border-radius: 13%;
+    position: relative;
+  }
+  .anim-on .die.placed {
+    animation: diePlace 0.12s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+  }
+  .anim-on .die.merged {
+    animation: dieMerge 0.16s cubic-bezier(0.2, 1.0, 0.3, 1.25);
+  }
+  .anim-on .tray.spawning .die {
+    animation: dieSpawn 0.11s ease-out;
+  }
+  @keyframes diePlace {
+    0%   { transform: scale(0.72); opacity: 0.85; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+  @keyframes dieMerge {
+    0%   { transform: scale(1.24); filter: brightness(1.35); }
+    100% { transform: scale(1); filter: brightness(1); }
+  }
+  @keyframes dieSpawn {
+    0%   { transform: scale(0.84); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+  .pip {
+    position: absolute;
+    width: 18.5%;
+    height: 18.5%;
+    border-radius: 50%;
+    background: #1c1c1e;
+    transform: translate(-50%, -50%);
+  }
+
+  /* Floating drag-ghost piece that glides from tray -> target cells */
+  .drag-ghost {
+    position: fixed;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 30;
+    transform-origin: center center;
+    will-change: transform;
+  }
+  .drag-ghost .die {
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
+  }
+
+  /* Floating merge score text */
+  .popup {
+    position: absolute;
+    font-size: calc(var(--w, 400px) * 0.068);
+    font-weight: 900;
+    color: #ffffff;
+    -webkit-text-stroke: 1.5px #000000;
+    paint-order: stroke fill;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+    animation: floatUp 0.55s ease-out forwards;
+    z-index: 10;
+  }
+  @keyframes floatUp {
+    0%   { opacity: 1; transform: translate(-50%, -45%) scale(1.08); }
+    100% { opacity: 0; transform: translate(-50%, -135%) scale(0.95); }
+  }
+
+  /* Tray: centered at y=1674 (71.54% of 2340), overflow visible so vertical pairs NEVER squish! */
+  .tray {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 68.12%;
+    height: 6.84%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: visible;
+    touch-action: none;
+    cursor: grab;
+  }
+  .tray-inner {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transform-origin: center center;
+    will-change: transform;
+  }
+  .tray .die {
+    border-radius: 13%;
+    pointer-events: none;
+    flex: 0 0 auto;
+  }
+
+  /* Bottom bar: nudged slightly downward so vertical pairs have generous breathing room */
+  .bottom-btn {
+    position: absolute;
+    top: 82.8%;
+    width: 26%;
+    background: none;
+    border: none;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    color: #0a84ff;
+    padding: 0;
+  }
+  .bottom-btn.left   { left: 2.1%; }
+  .bottom-btn.center { left: 50%; transform: translateX(-50%); }
+  .bottom-btn.right  { right: 2.1%; }
+  .bottom-btn svg {
+    width: 63%;
+    height: auto;
+    display: block;
+  }
+  .bottom-btn span {
+    font-size: calc(var(--w, 400px) * 0.036);
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    color: #0a84ff;
+  }
+
+  /* Game Over overlay covers ONLY the 5x5 grid so New Game / Play / Settings stay clickable! */
+  .go-overlay {
+    position: absolute;
+    left: 8.75%;
+    top: 21.09%;
+    width: 82.5%;
+    aspect-ratio: 1 / 1;
+    background: rgba(0,0,0,0.72);
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    z-index: 20;
+    pointer-events: auto;
+  }
+  .go-overlay.show { display: flex; }
+  .go-overlay .t { color: #fff; font-size: calc(var(--w, 400px) * 0.09); font-weight: 800; }
+  .go-overlay .s { color: #0a84ff; font-size: calc(var(--w, 400px) * 0.11); font-weight: 800; }
+
+  /* Backdrop to close Settings by tapping anywhere outside */
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.35);
+    z-index: 40;
+  }
+  .backdrop.hidden { display: none; }
+
+  /* Modal controls drawer opened ONLY by tapping Settings gear */
+  .panel {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    width: min(92vw, 340px);
+    background: rgba(22, 22, 24, 0.96);
+    border: 1px solid #3a3a3c;
+    border-radius: 20px;
+    padding: 18px;
+    color: #f2f2f7;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    z-index: 50;
+    box-shadow: 0 18px 50px rgba(0,0,0,0.85);
+    backdrop-filter: blur(12px);
+  }
+  .panel.hidden { display: none; }
+  .row { display: flex; gap: 6px; }
+  button.ctrl {
+    flex: 1;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 9px;
+    background: #2c2c2e;
+    color: #fff;
+    font-weight: 600;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button.ctrl.primary { background: #0a84ff; }
+  label.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #aeaeb2; }
+  select, input[type="range"] { width: 100%; accent-color: #0a84ff; }
+  select {
+    background: #2c2c2e;
+    color: #fff;
+    border: 1px solid #3a3a3c;
+    border-radius: 8px;
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .stat { background: #232326; border-radius: 8px; padding: 7px 9px; }
+  .stat .k { font-size: 10px; color: #8e8e93; }
+  .stat .v { font-size: 15px; font-weight: 700; margin-top: 1px; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+  <div class="screen" id="screen">
+    <div class="score" id="score">0</div>
+    <div class="grid-wrap" id="gridWrap">
+      <div class="grid" id="grid"></div>
+    </div>
+    <div class="tray" id="tray"></div>
+
+    <!-- Exact solid blue + circle SVG -->
+    <button class="bottom-btn left" id="phoneNewGame" title="New Game">
+      <svg viewBox="0 0 100 100" fill="none">
+        <circle cx="50" cy="50" r="46" fill="#0a84ff"/>
+        <rect x="43" y="23" width="14" height="54" rx="4" fill="#000000"/>
+        <rect x="23" y="43" width="54" height="14" rx="4" fill="#000000"/>
+      </svg>
+      <span>New Game</span>
+    </button>
+
+    <!-- Matching Play / Pause button centered between New Game and Settings -->
+    <button class="bottom-btn center" id="phonePlayPause" title="Play / Pause">
+      <svg id="ppIcon" viewBox="0 0 100 100" fill="none">
+        <circle cx="50" cy="50" r="46" fill="#0a84ff"/>
+        <polygon points="40,29 74,50 40,71" fill="#000000"/>
+      </svg>
+      <span id="ppLabel">Play</span>
+    </button>
+
+    <!-- Exact solid blue gear SVG -->
+    <button class="bottom-btn right" id="phoneSettings" title="Toggle Controls">
+      <svg viewBox="0 0 100 100" fill="#0a84ff">
+        <path d="M43 6h14l2.4 10.6a34 34 0 0 1 8.4 3.5l9.2-5.7 9.9 9.9-5.7 9.2a34 34 0 0 1 3.5 8.4L95 44v14l-10.3 2.4a34 34 0 0 1-3.5 8.4l5.7 9.2-9.9 9.9-9.2-5.7a34 34 0 0 1-8.4 3.5L57 96H43l-2.4-10.3a34 34 0 0 1-8.4-3.5l-9.2 5.7-9.9-9.9 5.7-9.2a34 34 0 0 1-3.5-8.4L5 58V44l10.3-2.1a34 34 0 0 1 3.5-8.4l-5.7-9.2 9.9-9.9 9.2 5.7a34 34 0 0 1 8.4-3.5L43 6zm7 28a16 16 0 1 0 0 32 16 16 0 0 0 0-32z"/>
+      </svg>
+      <span>Settings</span>
+    </button>
+
+    <div class="go-overlay" id="goOverlay">
+      <div class="t">Game Over</div>
+      <div class="s" id="goScore">0</div>
+    </div>
+  </div>
+
+  <div class="backdrop hidden" id="backdrop"></div>
+  <div class="panel hidden" id="panel">
+    <div class="row">
+      <button class="ctrl primary" id="btnPlay">Play</button>
+      <button class="ctrl" id="btnStep">Step</button>
+      <button class="ctrl" id="btnFull">Fullscreen</button>
+    </div>
+    <label class="field">
+      <span>Preset</span>
+      <select id="presetSel">
+        <option value="pd03" selected>Challenge (pd03)</option>
+        <option value="pd02">Hard (pd02)</option>
+        <option value="pd01">Easy (pd01)</option>
+      </select>
+    </label>
+    <label class="field">
+      <span>Solver</span>
+      <select id="solverSel">
+        <option value="5,2,80,80">Turbo 2-ply FULL (~0.6ms)</option>
+        <option value="25,3,12,6">Fast 25ms (d3 12×6)</option>
+        <option value="50,3,16,8" selected>Balanced 50ms (d3 16×8)</option>
+        <option value="100,4,24,10">Strong 100ms (d4 24×10)</option>
+      </select>
+    </label>
+    <label class="field">
+      <span>Speed: <strong id="speedLbl">10 mv/s</strong></span>
+      <input type="range" id="speedSlider" min="0" max="10" step="1" value="6" />
+    </label>
+    <label class="field" style="flex-direction:row;align-items:center;gap:6px;cursor:pointer;">
+      <input type="checkbox" id="smoothAnims" checked style="width:auto;" />
+      <span>Smooth animations</span>
+    </label>
+    <label class="field" style="flex-direction:row;align-items:center;gap:6px;cursor:pointer;">
+      <input type="checkbox" id="dragAnims" checked style="width:auto;" />
+      <span>Rotate &amp; drag animation</span>
+    </label>
+    <label class="field" style="flex-direction:row;align-items:center;gap:6px;cursor:pointer;">
+      <input type="checkbox" id="autoRestart" checked style="width:auto;" />
+      <span>Auto-restart</span>
+    </label>
+    <div class="stats">
+      <div class="stat"><div class="k">Moves</div><div class="v" id="stMoves">0</div></div>
+      <div class="stat"><div class="k">Solve</div><div class="v" id="stMs">-</div></div>
+      <div class="stat"><div class="k">High</div><div class="v" id="stHigh">0</div></div>
+      <div class="stat"><div class="k">Games</div><div class="v" id="stGames">0</div></div>
+      <div class="stat" style="grid-column:span 2;"><div class="k">Avg Score</div><div class="v" id="stAvg">0</div></div>
+    </div>
+  </div>
+
+  <script src="dice_solver.js"></script>
+<script>
+// ---- In-browser WebAssembly C++ Solver (works 100% standalone on GitHub Pages & phone!) ----
+let wasmMod = null;
+let wasmReady = false;
+let wasmGridPtr = 0;
+let wasmOutPtr = 0;
+let wasmInitPromise = null;
+
+async function ensureWasmSolver() {
+  if (wasmReady) return true;
+  if (!wasmInitPromise) {
+    wasmInitPromise = (async () => {
+      try {
+        const mod = await createDiceSolver();
+        const resp = await fetch("ntuple6_pd03.bin");
+        if (!resp.ok) throw new Error("model fetch failed: " + resp.status);
+        const bytes = new Uint8Array(await resp.arrayBuffer());
+        const mPtr = mod._malloc(bytes.length);
+        mod.HEAPU8.set(bytes, mPtr);
+        const ok = mod._wasm_load_model(mPtr, bytes.length);
+        mod._free(mPtr);
+        if (!ok) throw new Error("wasm_load_model failed");
+        wasmGridPtr = mod._malloc(25 * 4);
+        wasmOutPtr = mod._malloc(6 * 4);
+        wasmMod = mod;
+        wasmReady = true;
+        console.log("WASM solver READY (" + (bytes.length / 1048576).toFixed(2) + " MB model)");
+        return true;
+      } catch (e) {
+        console.warn("WASM solver unavailable, falling back to /api/move:", e);
+        return false;
+      }
+    })();
+  }
+  return wasmInitPromise;
+}
+
+const PRESET_TO_IDX = { pd01: 1, pd02: 2, pd03: 3, pd04: 4, pd05: 5 };
+
+function wasmBestMove(gridArr, hasTwo, va, vb, sc, maxP, elap, presetId, budget, depth, rk, ik) {
+  wasmMod.HEAP32.set(gridArr, wasmGridPtr >> 2);
+  const rc = wasmMod._wasm_best_move(
+    wasmGridPtr, hasTwo ? 1 : 0, va, vb, sc, maxP, elap,
+    PRESET_TO_IDX[presetId] || 3, budget, depth, rk, ik, wasmOutPtr
+  );
+  if (rc === 0) return { gameover: true };
+  if (rc < 0) return { error: "not loaded" };
+  const base = wasmOutPtr >> 2;
+  const H = wasmMod.HEAP32;
+  return {
+    gameover: false,
+    has_two: H[base + 0] === 1,
+    xA: H[base + 1], yA: H[base + 2],
+    xB: H[base + 3], yB: H[base + 4],
+    solve_ms: H[base + 5] / 10.0,
+  };
+}
+
+const screenEl = document.getElementById("screen");
+function syncWidthVar() { screenEl.style.setProperty("--w", screenEl.clientWidth + "px"); }
+window.addEventListener("resize", syncWidthVar);
+syncWidthVar();
+
+// Exact DieSettingsDark RGB colors from sharedassets0.assets
+const DIE_COLORS = {
+  1: "#aeaeb2",
+  2: "#0a84ff",
+  3: "#30d158",
+  4: "#bf5af2",
+  5: "#ffd60a",
+  6: "#ff3b30",
+};
+
+const PIPS = {
+  1: [[50,50]],
+  2: [[27,50],[73,50]],
+  3: [[25,75],[50,50],[75,25]],
+  4: [[27,27],[73,27],[27,73],[73,73]],
+  5: [[25,25],[75,25],[50,50],[25,75],[75,75]],
+  6: [[28,24],[28,50],[28,76],[72,24],[72,50],[72,76]],
+};
+
+const PRESETS = {
+  pd01: { min: 2, max: 6, off: 0, ratio: 0.0, dmin: 0.4, dmax: 0.95, decay: 1.0,
+    sc: [[0,0.4],[371,0.4458],[440,0.6178],[499,0.4737],[1000,0.8]], tc: [] },
+  pd02: { min: 2, max: 5, off: -1, ratio: 0.0, dmin: 0.4, dmax: 0.95, decay: 1.0,
+    sc: [[0,0.4014],[403,0.5435],[448,0.8395],[476,0.5662],[940,0.8119],[996,0.9425],[1002,0.8336],[1500,0.95]], tc: [] },
+  pd03: { min: 3, max: 5, off: -1, ratio: 0.5, dmin: 0.5, dmax: 0.95, decay: 0.9,
+    sc: [[0,0.4014],[403,0.5435],[448,0.8395],[476,0.5662],[940,0.8119],[996,0.9425],[1002,0.8336],[1500,0.95]],
+    tc: [[-0.14,0.4],[57,0.5645],[59,2.0602],[70,0.6437],[132,1.0711],[173,2.1218]] },
+};
+
+function evalCurve(keys, t) {
+  if (!keys.length) return 0;
+  if (t <= keys[0][0]) return keys[0][1];
+  if (t >= keys[keys.length-1][0]) return keys[keys.length-1][1];
+  for (let i = 0; i < keys.length - 1; i++) {
+    const [t0,v0] = keys[i], [t1,v1] = keys[i+1];
+    if (t >= t0 && t <= t1) return v0 + (v1 - v0) * ((t - t0) / (t1 - t0));
+  }
+  return keys[keys.length-1][1];
+}
+
+function getDieValue(p, maxCreated, avoided) {
+  const maxVal = Math.max(p.min, Math.min(p.max, maxCreated + p.off));
+  const w = v => (p.decay > 0.9999 ? 1 : Math.pow(p.decay, v));
+  let total = 0;
+  for (let i = 1; i <= maxVal; i++) if (i !== avoided) total += w(i);
+  const r = Math.random() * total;
+  let cum = 0;
+  for (let i = 0; i < maxVal; i++) {
+    if (i === avoided) continue;
+    if (r < cum) return i;
+    cum += w(i + 1);
+  }
+  return maxVal;
+}
+
+function hasTwoAdjEmpty(g) {
+  for (let y = 0; y < 5; y++)
+    for (let x = 0; x < 5; x++) {
+      const i = y*5+x;
+      if (g[i] !== 0) continue;
+      if (x+1 < 5 && g[i+1] === 0) return true;
+      if (y+1 < 5 && g[i+5] === 0) return true;
+    }
+  return false;
+}
+
+function samplePiece(presetId, g, score, maxPiece, elapsed) {
+  const p = PRESETS[presetId];
+  const ps = evalCurve(p.sc, score);
+  const pt = evalCurve(p.tc, elapsed);
+  const dp = Math.max(p.dmin, Math.min(p.dmax, ps + (pt - ps) * p.ratio));
+  const hasTwo = hasTwoAdjEmpty(g) && Math.random() < dp;
+  const a = getDieValue(p, maxPiece, -1);
+  const b = hasTwo ? getDieValue(p, maxPiece, a) : 0;
+  return { has_two: hasTwo, va: a, vb: b };
+}
+
+function collectComp(g, start, val) {
+  const vis = new Set([start]), q = [start], out = [];
+  while (q.length) {
+    const cur = q.pop(); out.push(cur);
+    const cx = cur % 5, cy = (cur / 5) | 0;
+    for (const [nx,ny] of [[cx-1,cy],[cx+1,cy],[cx,cy-1],[cx,cy+1]]) {
+      if (nx>=0 && nx<5 && ny>=0 && ny<5) {
+        const ni = ny*5+nx;
+        if (!vis.has(ni) && g[ni] === val) { vis.add(ni); q.push(ni); }
+      }
+    }
+  }
+  return out;
+}
+
+function resolveAt(idx, popups) {
+  let combo = 0, ds = 0;
+  while (true) {
+    const val = grid[idx];
+    if (!val) break;
+    const comp = collectComp(grid, idx, val);
+    if (comp.length < 3) break;
+    combo++;
+    let pts = comp.length * val;
+    if (combo >= 2) pts += 25 * (1 << (combo - 2));
+    for (const c of comp) if (c !== idx) grid[c] = 0;
+    if (val === 6) {
+      grid[idx] = 0; pts += 50; ds += pts;
+      popups.push([idx, "+" + pts]);
+      break;
+    } else {
+      grid[idx] = val + 1;
+      if (grid[idx] > maxPiece) maxPiece = grid[idx];
+      ds += pts;
+      popups.push([idx, "+" + pts]);
+    }
+  }
+  return { merged: combo > 0, ds };
+}
+
+let grid = new Array(25).fill(0);
+let score = 0, moves = 0, maxPiece = 0, elapsed = 0;
+let piece = null, playing = false, busy = false;
+let games = 0, highScore = 0, totalScores = 0;
+let pieceRot = 0; // 0:(1,0) 1:(0,1) 2:(-1,0) 3:(0,-1)
+let previewCells = new Set();
+
+function pieceOffset(rot) {
+  const r = ((rot % 4) + 4) % 4;
+  if (r === 0) return [1, 0];
+  if (r === 1) return [0, 1];
+  if (r === 2) return [-1, 0];
+  return [0, -1];
+}
+
+const gridEl = document.getElementById("grid");
+const gridWrap = document.getElementById("gridWrap");
+const trayEl = document.getElementById("tray");
+const scoreEl = document.getElementById("score");
+const goOverlay = document.getElementById("goOverlay");
+
+const SPEED_STEPS = [0.2, 0.35, 0.5, 0.75, 1, 2, 5, 10, 20, 40, Infinity];
+function currentSpeed() {
+  const idx = +document.getElementById("speedSlider").value;
+  return SPEED_STEPS[idx] ?? 10;
+}
+function syncPlayButtons() {
+  document.getElementById("btnPlay").textContent = playing ? "Pause" : "Play";
+  document.getElementById("ppLabel").textContent = playing ? "Pause" : "Play";
+  document.getElementById("ppIcon").innerHTML = playing
+    ? '<circle cx="50" cy="50" r="46" fill="#0a84ff"/><rect x="33" y="28" width="13" height="44" rx="4" fill="#000000"/><rect x="54" y="28" width="13" height="44" rx="4" fill="#000000"/>'
+    : '<circle cx="50" cy="50" r="46" fill="#0a84ff"/><polygon points="40,29 74,50 40,71" fill="#000000"/>';
+}
+function syncAnimClass() {
+  screenEl.classList.toggle("anim-on", document.getElementById("smoothAnims").checked);
+}
+syncAnimClass();
+
+let lastPlaced = new Set();
+let lastMerged = new Set();
+
+function makeDieEl(val, cls="") {
+  const d = document.createElement("div");
+  d.className = "die" + (cls ? " " + cls : "");
+  d.style.background = DIE_COLORS[val] || "#888";
+  for (const [px, py] of (PIPS[val] || [])) {
+    const p = document.createElement("div");
+    p.className = "pip";
+    p.style.left = px + "%";
+    p.style.top = py + "%";
+    d.appendChild(p);
+  }
+  return d;
+}
+
+let shouldAnimateSpawn = true;
+
+function getDieMetrics() {
+  const w = screenEl.clientWidth || 390;
+  // Exact 160px / 1080 = 14.81% die size, 18px / 1080 = 1.67% gap
+  return { diePx: w * 0.1481, gapPx: w * 0.0167 };
+}
+
+function renderTrayOnly(animateSpawn = false) {
+  trayEl.innerHTML = "";
+  trayEl.classList.toggle("spawning", animateSpawn);
+  if (!piece) return;
+  const { diePx, gapPx } = getDieMetrics();
+  const wrap = document.createElement("div");
+  wrap.className = "tray-inner";
+  wrap.style.gap = gapPx + "px";
+  const r = ((pieceRot % 4) + 4) % 4;
+  if (piece.has_two) {
+    wrap.style.flexDirection = (r === 1 || r === 3) ? "column" : "row";
+    const d1 = makeDieEl(r === 2 || r === 3 ? piece.vb : piece.va);
+    const d2 = makeDieEl(r === 2 || r === 3 ? piece.va : piece.vb);
+    d1.style.width = diePx + "px"; d1.style.height = diePx + "px";
+    d2.style.width = diePx + "px"; d2.style.height = diePx + "px";
+    wrap.appendChild(d1);
+    wrap.appendChild(d2);
+  } else {
+    const d1 = makeDieEl(piece.va);
+    d1.style.width = diePx + "px"; d1.style.height = diePx + "px";
+    wrap.appendChild(d1);
+  }
+  trayEl.appendChild(wrap);
+}
+
+function render() {
+  scoreEl.textContent = score.toLocaleString();
+  gridEl.innerHTML = "";
+  for (let i = 0; i < 25; i++) {
+    const c = document.createElement("div");
+    c.className = "cell" + (previewCells.has(i) ? " preview" : "");
+    if (grid[i] > 0) {
+      const cls = lastMerged.has(i) ? "merged" : (lastPlaced.has(i) ? "placed" : "");
+      c.appendChild(makeDieEl(grid[i], cls));
+    }
+    gridEl.appendChild(c);
+  }
+  renderTrayOnly(shouldAnimateSpawn);
+  shouldAnimateSpawn = false;
+  document.getElementById("stMoves").textContent = moves;
+  document.getElementById("stHigh").textContent = highScore.toLocaleString();
+  document.getElementById("stGames").textContent = games;
+  document.getElementById("stAvg").textContent = games ? Math.round(totalScores / games).toLocaleString() : "0";
+}
+
+function spawnPopups(popups) {
+  if (!document.getElementById("smoothAnims").checked) return;
+  if (currentSpeed() > 25) return;
+  for (const [idx, txt] of popups) {
+    const el = document.createElement("div");
+    el.className = "popup";
+    el.textContent = txt;
+    el.style.left = ((idx % 5) * 20 + 10) + "%";
+    el.style.top  = ((((idx / 5) | 0) * 20) + 10) + "%";
+    gridWrap.appendChild(el);
+    setTimeout(() => el.remove(), 550);
+  }
+}
+
+function newGame() {
+  grid.fill(0);
+  score = 0; moves = 0; maxPiece = 0; elapsed = 0; pieceRot = 0;
+  lastPlaced.clear(); lastMerged.clear(); previewCells.clear();
+  goOverlay.classList.remove("show");
+  piece = samplePiece(document.getElementById("presetSel").value, grid, score, maxPiece, elapsed);
+  shouldAnimateSpawn = true;
+  if (wasmReady) wasmMod._wasm_clear_tt();
+  else fetch("/api/clear", { method: "POST" }).catch(() => {});
+  render();
+}
+
+async function applyConfig() {
+  if (await ensureWasmSolver()) return;
+  const preset = document.getElementById("presetSel").value;
+  const [budget, depth, rk, ik] = document.getElementById("solverSel").value.split(",").map(Number);
+  await fetch("/api/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ preset, budget_ms: budget, max_depth: depth, root_k: rk, inner_k: ik }),
+  });
+}
+
+async function animateRotateAndDrag(pc, mv) {
+  const spd = currentSpeed();
+  if (!document.getElementById("dragAnims").checked || !Number.isFinite(spd) || spd > 8) return;
+  const trayRect = trayEl.getBoundingClientRect();
+  const gridRect = gridEl.getBoundingClientRect();
+  const cellW = gridRect.width / 5;
+  const cellH = gridRect.height / 5;
+  const diePx = cellW * 0.90;
+  const gapPx = cellW * 0.08;
+
+  // Determine rotation angle from spawned horizontal (1,0)
+  let angle = 0;
+  if (pc.has_two) {
+    const dx = mv.xB - mv.xA, dy = mv.yB - mv.yA;
+    if (dy === 1) angle = 90;
+    else if (dx === -1) angle = 180;
+    else if (dy === -1) angle = -90;
+  }
+
+  // Create floating ghost piece centered over tray
+  const ghost = document.createElement("div");
+  ghost.className = "drag-ghost";
+  ghost.style.gap = gapPx + "px";
+  const dA = makeDieEl(pc.va);
+  dA.style.width = diePx + "px";
+  dA.style.height = diePx + "px";
+  ghost.appendChild(dA);
+  if (pc.has_two) {
+    const dB = makeDieEl(pc.vb);
+    dB.style.width = diePx + "px";
+    dB.style.height = diePx + "px";
+    ghost.appendChild(dB);
+  }
+  const gw = pc.has_two ? (diePx * 2 + gapPx) : diePx;
+  const gh = diePx;
+  const startX = trayRect.left + trayRect.width / 2 - gw / 2;
+  const startY = trayRect.top + trayRect.height / 2 - gh / 2;
+  ghost.style.left = startX + "px";
+  ghost.style.top = startY + "px";
+  ghost.style.width = gw + "px";
+  ghost.style.height = gh + "px";
+  document.body.appendChild(ghost);
+  trayEl.style.visibility = "hidden";
+
+  // Target center in viewport coords
+  const tAx = gridRect.left + (mv.xA + 0.5) * cellW;
+  const tAy = gridRect.top  + (mv.yA + 0.5) * cellH;
+  let tCx = tAx, tCy = tAy;
+  if (pc.has_two) {
+    tCx = (tAx + gridRect.left + (mv.xB + 0.5) * cellW) * 0.5;
+    tCy = (tAy + gridRect.top  + (mv.yB + 0.5) * cellH) * 0.5;
+  }
+  const dxPx = tCx - (startX + gw / 2);
+  const dyPx = tCy - (startY + gh / 2);
+
+  // Rotate briefly if needed, then glide cleanly onto the board
+  const rotMs = (angle !== 0) ? Math.min(95, Math.max(55, 500 / Math.max(1, spd))) : 0;
+  const dragMs = Math.min(130, Math.max(70, 700 / Math.max(1, spd)));
+
+  try {
+    if (rotMs > 0) {
+      const a1 = ghost.animate([
+        { transform: "translate(0px, 0px) rotate(0deg) scale(1)" },
+        { transform: `translate(0px, 0px) rotate(${angle}deg) scale(1.04)` },
+      ], { duration: rotMs, easing: "cubic-bezier(0.2, 0.9, 0.25, 1.05)", fill: "forwards" });
+      await a1.finished;
+    }
+    const a2 = ghost.animate([
+      { transform: `translate(0px, 0px) rotate(${angle}deg) scale(1.04)` },
+      { transform: `translate(${dxPx}px, ${dyPx}px) rotate(${angle}deg) scale(1.0)` },
+    ], { duration: dragMs, easing: "cubic-bezier(0.22, 0.85, 0.3, 1)", fill: "forwards" });
+    await a2.finished;
+  } finally {
+    ghost.remove();
+    trayEl.style.visibility = "visible";
+  }
+}
+
+function commitMove(mv) {
+  const presetId = document.getElementById("presetSel").value;
+  const iA = mv.yA * 5 + mv.xA;
+  grid[iA] = piece.va;
+  if (piece.va > maxPiece) maxPiece = piece.va;
+  lastPlaced = new Set([iA]);
+  lastMerged = new Set();
+  let iB = -1;
+  if (mv.has_two) {
+    iB = mv.yB * 5 + mv.xB;
+    grid[iB] = piece.vb;
+    if (piece.vb > maxPiece) maxPiece = piece.vb;
+    lastPlaced.add(iB);
+  }
+  const popups = [];
+  const rA = resolveAt(iA, popups);
+  if (rA.merged) lastMerged.add(iA);
+  let rB = { merged: false, ds: 0 };
+  if (mv.has_two && grid[iB] !== 0) {
+    rB = resolveAt(iB, popups);
+    if (rB.merged) lastMerged.add(iB);
+  }
+  let ds = rA.ds + rB.ds;
+  if (rA.merged && rB.merged) { ds += 25; popups.push([iB, "+25"]); }
+  score += ds; moves++; elapsed += 2.0; pieceRot = 0; previewCells.clear();
+  if (grid.every(v => v !== 0)) {
+    piece = null; render(); spawnPopups(popups); endGame(); return;
+  }
+  piece = samplePiece(presetId, grid, score, maxPiece, elapsed);
+  shouldAnimateSpawn = true;
+  render();
+  spawnPopups(popups);
+}
+
+async function doStep() {
+  if (busy || !piece) return;
+  busy = true;
+  try {
+    const presetId = document.getElementById("presetSel").value;
+    let mv;
+    if (await ensureWasmSolver()) {
+      const [budget, depth, rk, ik] = document.getElementById("solverSel").value.split(",").map(Number);
+      mv = wasmBestMove(grid, piece.has_two, piece.va, piece.vb, score, maxPiece, elapsed, presetId, budget, depth, rk, ik);
+    } else {
+      const resp = await fetch("/api/move", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ grid, has_two: piece.has_two, va: piece.va, vb: piece.vb, score, max_piece: maxPiece, elapsed }),
+      });
+      mv = await resp.json();
+    }
+    if (mv.gameover) { endGame(); return; }
+    await animateRotateAndDrag(piece, mv);
+    document.getElementById("stMs").textContent = mv.solve_ms.toFixed(1) + " ms";
+    commitMove(mv);
+  } finally {
+    busy = false;
+  }
+}
+
+function endGame() {
+  if (goOverlay.classList.contains("show")) return;
+  games++; totalScores += score;
+  if (score > highScore) highScore = score;
+  document.getElementById("goScore").textContent = score.toLocaleString();
+  goOverlay.classList.add("show");
+  render();
+  if (document.getElementById("autoRestart").checked && playing) {
+    setTimeout(() => { if (playing) newGame(); }, 400);
+  } else {
+    playing = false;
+    syncPlayButtons();
+  }
+}
+
+async function loop() {
+  while (playing) {
+    if (!piece || busy) {
+      // Never tight-spin the main thread while waiting for Game Over auto-restart!
+      await new Promise(r => setTimeout(r, 50));
+      continue;
+    }
+    const t0 = performance.now();
+    await doStep();
+    const spd = currentSpeed();
+    if (!Number.isFinite(spd)) {
+      // Always yield a frame/macrotask on MAX so UI taps (Pause/Settings) & paints NEVER freeze!
+      await new Promise(r => setTimeout(r, 8));
+    } else {
+      const wait = Math.max(0, (1000 / spd) - (performance.now() - t0));
+      await new Promise(r => setTimeout(r, wait));
+    }
+  }
+}
+
+async function togglePlay() {
+  playing = !playing;
+  syncPlayButtons();
+  if (playing) {
+    if (!piece || goOverlay.classList.contains("show")) newGame();
+    await applyConfig();
+    loop();
+  }
+}
+
+document.getElementById("btnPlay").onclick = togglePlay;
+document.getElementById("phonePlayPause").onclick = togglePlay;
+document.getElementById("btnStep").onclick = () => { if (!playing) doStep(); };
+document.getElementById("phoneNewGame").onclick = newGame;
+document.getElementById("smoothAnims").onchange = syncAnimClass;
+const panelEl = document.getElementById("panel");
+const backdropEl = document.getElementById("backdrop");
+function togglePanel(show) {
+  const open = (show !== undefined) ? show : panelEl.classList.contains("hidden");
+  panelEl.classList.toggle("hidden", !open);
+  backdropEl.classList.toggle("hidden", !open);
+}
+function enterFullscreen() {
+  const el = document.documentElement;
+  if (!document.fullscreenElement && el.requestFullscreen) {
+    el.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
+  }
+}
+function toggleFullscreen() {
+  if (document.fullscreenElement) {
+    document.exitFullscreen?.().catch(() => {});
+  } else {
+    enterFullscreen();
+  }
+}
+document.getElementById("btnFull").onclick = () => { toggleFullscreen(); togglePanel(false); };
+document.addEventListener("fullscreenchange", () => {
+  document.getElementById("btnFull").textContent = document.fullscreenElement ? "Exit Full" : "Fullscreen";
+});
+
+// ---- Manual touch/mouse drag & tap-to-rotate (matches DieSpawner feel!) ----
+let dragState = null;
+
+function haptic(ms = 8) {
+  try { if (navigator.vibrate) navigator.vibrate(ms); } catch {}
+}
+
+function computeManualTarget(cx, cy) {
+  const rect = gridEl.getBoundingClientRect();
+  const cellW = rect.width / 5;
+  const cellH = rect.height / 5;
+  if (!piece) return null;
+  if (!piece.has_two) {
+    const gx = Math.floor((cx - rect.left) / cellW);
+    const gy = Math.floor((cy - rect.top) / cellH);
+    if (gx >= 0 && gx < 5 && gy >= 0 && gy < 5 && grid[gy * 5 + gx] === 0) {
+      return { has_two: false, xA: gx, yA: gy, xB: -1, yB: -1 };
+    }
+    return null;
+  }
+  const [dx, dy] = pieceOffset(pieceRot);
+  const ax = cx - dx * cellW * 0.5;
+  const ay = cy - dy * cellH * 0.5;
+  const xA = Math.floor((ax - rect.left) / cellW);
+  const yA = Math.floor((ay - rect.top) / cellH);
+  const xB = xA + dx, yB = yA + dy;
+  if (xA >= 0 && xA < 5 && yA >= 0 && yA < 5 && xB >= 0 && xB < 5 && yB >= 0 && yB < 5) {
+    if (grid[yA * 5 + xA] === 0 && grid[yB * 5 + xB] === 0) {
+      return { has_two: true, xA, yA, xB, yB };
+    }
+  }
+  return null;
+}
+
+function updatePreview(cells) {
+  const key = [...cells].sort().join(",");
+  const cur = [...previewCells].sort().join(",");
+  if (key === cur) return;
+  previewCells = cells;
+  if (cells.size > 0) haptic(5);
+  const kids = gridEl.children;
+  for (let i = 0; i < kids.length; i++) {
+    kids[i].classList.toggle("preview", previewCells.has(i));
+  }
+}
+
+function dragLerpLoop() {
+  if (!dragState || !dragState.moved || !dragState.ghost) return;
+  const ds = dragState;
+  // Smooth springy follow matching Unity's DieSpawner.Lerp_UnscaledDeltaTime
+  ds.curX += (ds.wantX - ds.curX) * 0.42;
+  ds.curY += (ds.wantY - ds.curY) * 0.42;
+  const gw = ds.ghost.offsetWidth;
+  const gh = ds.ghost.offsetHeight;
+  ds.ghost.style.left = (ds.curX - gw / 2) + "px";
+  ds.ghost.style.top  = (ds.curY - gh / 2) + "px";
+  ds.raf = requestAnimationFrame(dragLerpLoop);
+}
+
+trayEl.addEventListener("pointerdown", e => {
+  if (playing || busy || !piece) return;
+  e.preventDefault();
+  trayEl.setPointerCapture(e.pointerId);
+  const isTouch = e.pointerType === "touch";
+  const tr = trayEl.getBoundingClientRect();
+  dragState = {
+    id: e.pointerId,
+    startX: e.clientX,
+    startY: e.clientY,
+    curX: tr.left + tr.width / 2,
+    curY: tr.top + tr.height / 2,
+    wantX: e.clientX,
+    wantY: e.clientY - (isTouch ? 88 : 0),
+    liftY: isTouch ? 88 : 0,
+    moved: false,
+    ghost: null,
+    target: null,
+    raf: 0,
+  };
+});
+
+trayEl.addEventListener("pointermove", e => {
+  if (!dragState || e.pointerId !== dragState.id) return;
+  const dist = Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY);
+  if (!dragState.moved && dist > 10) {
+    dragState.moved = true;
+    haptic(7);
+    const rect = gridEl.getBoundingClientRect();
+    const cellW = rect.width / 5;
+    const diePx = cellW * 0.90;
+    const gapPx = cellW * 0.08;
+    const g = document.createElement("div");
+    g.className = "drag-ghost";
+    g.style.gap = gapPx + "px";
+    g.style.transform = "scale(1.06)";
+    const r = ((pieceRot % 4) + 4) % 4;
+    if (piece.has_two) {
+      g.style.flexDirection = (r === 1 || r === 3) ? "column" : "row";
+      const d1 = makeDieEl(r === 2 || r === 3 ? piece.vb : piece.va);
+      const d2 = makeDieEl(r === 2 || r === 3 ? piece.va : piece.vb);
+      d1.style.width = diePx + "px"; d1.style.height = diePx + "px";
+      d2.style.width = diePx + "px"; d2.style.height = diePx + "px";
+      g.appendChild(d1); g.appendChild(d2);
+    } else {
+      const d1 = makeDieEl(piece.va);
+      d1.style.width = diePx + "px"; d1.style.height = diePx + "px";
+      g.appendChild(d1);
+    }
+    document.body.appendChild(g);
+    dragState.ghost = g;
+    trayEl.style.visibility = "hidden";
+    dragState.raf = requestAnimationFrame(dragLerpLoop);
+  }
+  if (dragState.moved && dragState.ghost) {
+    dragState.wantX = e.clientX;
+    dragState.wantY = e.clientY - dragState.liftY;
+    const tgt = computeManualTarget(dragState.wantX, dragState.wantY);
+    dragState.target = tgt;
+    const set = new Set();
+    if (tgt) {
+      set.add(tgt.yA * 5 + tgt.xA);
+      if (tgt.has_two) set.add(tgt.yB * 5 + tgt.xB);
+    }
+    updatePreview(set);
+  }
+});
+
+async function animateTrayRotate() {
+  const inner = trayEl.firstElementChild;
+  if (!inner) { pieceRot = (pieceRot + 1) % 4; renderTrayOnly(false); return; }
+  busy = true;
+  haptic(8);
+  const dice = Array.from(inner.querySelectorAll(".die"));
+  const opts = { duration: 120, easing: "cubic-bezier(0.2, 0.9, 0.3, 1)", fill: "forwards" };
+  try {
+    // Orbit the pair 90° CW while counter-rotating each die so pips stay 100% upright (exact RotatePieceRoutine feel!)
+    const anims = [
+      inner.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(90deg)" }], opts),
+      ...dice.map(d => d.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(-90deg)" }], opts)),
+    ];
+    await Promise.all(anims.map(a => a.finished));
+  } finally {
+    pieceRot = (pieceRot + 1) % 4;
+    renderTrayOnly(false);
+    busy = false;
+  }
+}
+
+async function endDrag(e) {
+  if (!dragState || e.pointerId !== dragState.id) return;
+  const ds = dragState;
+  dragState = null;
+  if (ds.raf) cancelAnimationFrame(ds.raf);
+  updatePreview(new Set());
+  if (!ds.moved) {
+    if (ds.ghost) ds.ghost.remove();
+    trayEl.style.visibility = "visible";
+    if (piece && piece.has_two) {
+      await animateTrayRotate();
+    }
+    return;
+  }
+  if (ds.target) {
+    if (ds.ghost) ds.ghost.remove();
+    trayEl.style.visibility = "visible";
+    haptic(10);
+    commitMove(ds.target);
+  } else if (ds.ghost) {
+    // Smooth ReturnPieceToOriginalPosition glide back to tray center
+    const tr = trayEl.getBoundingClientRect();
+    const backX = tr.left + tr.width / 2 - ds.curX;
+    const backY = tr.top + tr.height / 2 - ds.curY;
+    busy = true;
+    try {
+      const a = ds.ghost.animate([
+        { transform: "translate(0px, 0px) scale(1.06)" },
+        { transform: `translate(${backX}px, ${backY}px) scale(1)` },
+      ], { duration: 150, easing: "cubic-bezier(0.2, 0.9, 0.3, 1)", fill: "forwards" });
+      await a.finished;
+    } finally {
+      ds.ghost.remove();
+      trayEl.style.visibility = "visible";
+      busy = false;
+    }
+  }
+}
+trayEl.addEventListener("pointerup", endDrag);
+trayEl.addEventListener("pointercancel", endDrag);
+
+document.getElementById("phoneSettings").onclick = () => togglePanel();
+backdropEl.onclick = () => togglePanel(false);
+document.getElementById("score").onclick = togglePlay;
+document.getElementById("presetSel").onchange = async () => { await applyConfig(); newGame(); };
+document.getElementById("solverSel").onchange = applyConfig;
+function syncSpeedLabel() {
+  const spd = currentSpeed();
+  document.getElementById("speedLbl").textContent = !Number.isFinite(spd) ? "MAX" : `${spd} mv/s`;
+}
+document.getElementById("speedSlider").oninput = syncSpeedLabel;
+syncSpeedLabel();
+syncPlayButtons();
+
+applyConfig().then(newGame);
+</script>
+</body>
+</html>

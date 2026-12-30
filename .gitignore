@@ -1,0 +1,21 @@
+# Extracted game binaries & dumps (never commit)
+apk/
+extracted/
+il2cpp_dump/
+gameplay_types.cs
+
+# Build artifacts & local logs/screenshots
+*.exe
+*.png
+*.jsonl
+*.bin
+!viewer/ntuple6_pd03.bin
+!sim/ntuple6_pd03.bin
+!sim/ntuple_pd03_best.bin
+
+# Python / OS
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+Thumbs.db

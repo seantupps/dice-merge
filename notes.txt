@@ -1,0 +1,3 @@
+& "D:\Projects\gamer\.venv\Scripts\python.exe" "d:\Projects\DiceMerge\harness\bot.py" --new-game --budget 50 --depth 3 --root-k 16 --inner-k 8 --max-taps 1
+
+

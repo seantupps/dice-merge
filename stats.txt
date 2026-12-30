@@ -1,0 +1,9 @@
+Staple Games BOTHeuristic (CSV)	—	103.6	190	1,074	2,578	—
+Old 5-cell — Greedy (1p)	500	209.3	1,049	3,199	19,147	0.001 ms
+New 6-cell — Greedy (1p)	500	284.5	1,285	4,650 (+45%)	23,752	0.001 ms
+Old 5-cell — Expectimax FULL (2p)	200	487.9	2,044	8,492	37,840	0.39 ms
+New 6-cell — TT-Ex FULL (2p)	100	589.6	3,219	10,543 (+24%)	59,990	0.58 ms
+
+
+
+TT-Ex d3 (16×8, 50 ms budget)	2,074 (2.2×)	38,923 (2.2×)	47.55 ms
